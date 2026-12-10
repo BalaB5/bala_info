@@ -1,0 +1,604 @@
+import 'package:enefty_icons/enefty_icons.dart';
+import 'package:flutter/material.dart';
+import 'package:get/get.dart';
+
+import '../../../../core/app_colors.dart';
+import '../../../../core/app_style.dart';
+import '../../../../widgets/error_state.dart';
+import '../../../../widgets/loading.dart';
+import '../../controllers/custom_course_request_controller.dart';
+import '../../controllers/service_detail_controller.dart';
+import '../../models/service_events.dart';
+import '../screen/custom_course_request_screen.dart';
+
+class ServiceEventsTab extends StatelessWidget {
+  final ServiceDetailController controller;
+  final Color color;
+
+  const ServiceEventsTab({
+    super.key,
+    required this.controller,
+    required this.color,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return Obx(() {
+      final events = controller.serviceEvents.value;
+      if (events == null) {
+        final error = controller.eventsError.value;
+        if (error != null) {
+          return ErrorState(message: error, onRetry: controller.loadEvents);
+        }
+        return const Padding(
+          padding: EdgeInsets.symmetric(vertical: 48),
+          child: Loading(message: 'Loading service details...'),
+        );
+      }
+
+      final selectedDomain = controller.selectedDomain.value;
+      final loadMoreError = controller.eventsLoadMoreError.value;
+      final visibleEvents = selectedDomain.isEmpty
+          ? events.events
+          : events.events
+                .where((event) => event.domains.contains(selectedDomain))
+                .toList(growable: false);
+
+      return Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          if (controller.eventsError.value != null) ...[
+            _EventsRefreshError(
+              message: controller.eventsError.value!,
+              onRetry: controller.loadEvents,
+            ),
+            const SizedBox(height: AppStyle.gapSm),
+          ],
+          if (selectedDomain.isNotEmpty) ...[
+            Row(
+              children: [
+                Expanded(
+                  child: Text(
+                    'Domain: $selectedDomain',
+                    style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                      color: AppColors.textSecondary,
+                      fontWeight: FontWeight.w700,
+                    ),
+                  ),
+                ),
+                TextButton(
+                  onPressed: controller.clearDomain,
+                  child: const Text('Clear'),
+                ),
+              ],
+            ),
+          ],
+          if (visibleEvents.isEmpty)
+            const _EmptyEvents()
+          else
+            for (var index = 0; index < visibleEvents.length; index++) ...[
+              _ServiceEventCard(event: visibleEvents[index], color: color),
+              if (index < visibleEvents.length - 1)
+                const SizedBox(height: AppStyle.gapSm),
+            ],
+          if (loadMoreError != null) ...[
+            const SizedBox(height: AppStyle.gapSm),
+            _EventsRefreshError(
+              message: loadMoreError,
+              onRetry: controller.loadMoreEvents,
+            ),
+          ],
+          if (controller.isLoadingMoreEvents.value) ...[
+            const SizedBox(height: AppStyle.gapMd),
+            const Center(
+              child: SizedBox(
+                width: 22,
+                height: 22,
+                child: CircularProgressIndicator(strokeWidth: 2),
+              ),
+            ),
+          ] else if (controller.canLoadMoreEvents) ...[
+            const SizedBox(height: AppStyle.gapMd),
+            Center(
+              child: OutlinedButton.icon(
+                onPressed: controller.loadMoreEvents,
+                icon: const Icon(EneftyIcons.arrow_down_bold),
+                label: const Text('Load more events'),
+              ),
+            ),
+          ],
+        ],
+      );
+    });
+  }
+}
+
+class _ServiceEventCard extends StatelessWidget {
+  final ServiceEvent event;
+  final Color color;
+
+  const _ServiceEventCard({required this.event, required this.color});
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      width: double.infinity,
+      padding: const EdgeInsets.all(12),
+      decoration: BoxDecoration(
+        color: AppColors.surface,
+        borderRadius: BorderRadius.circular(16),
+        border: Border.all(color: AppColors.border.withValues(alpha: 0.8)),
+        boxShadow: [
+          BoxShadow(
+            color: Colors.black.withValues(alpha: 0.025),
+            blurRadius: 12,
+            offset: const Offset(0, 3),
+          ),
+        ],
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Expanded(
+                child: Text(
+                  event.title,
+                  maxLines: 2,
+                  overflow: TextOverflow.ellipsis,
+                  style: Theme.of(context).textTheme.titleSmall?.copyWith(
+                    color: AppColors.textPrimary,
+                    fontWeight: FontWeight.w800,
+                    height: 1.25,
+                  ),
+                ),
+              ),
+              if (event.code.isNotEmpty) ...[
+                const SizedBox(width: 8),
+                _EventTag(label: event.code, color: color),
+              ],
+            ],
+          ),
+          if (event.domains.isNotEmpty || event.deliveryEntity.isNotEmpty) ...[
+            const SizedBox(height: 6),
+            Text(
+              [
+                if (event.domains.isNotEmpty) event.domains.join(' · '),
+                if (event.deliveryEntity.isNotEmpty) event.deliveryEntity,
+              ].join(' · '),
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                color: AppColors.textSecondary,
+                fontWeight: FontWeight.w600,
+              ),
+            ),
+          ],
+          if (event.description.isNotEmpty) ...[
+            const SizedBox(height: 6),
+            Text(
+              event.description,
+              maxLines: 2,
+              overflow: TextOverflow.ellipsis,
+              style: Theme.of(context).textTheme.bodySmall
+                  ?.copyWith(color: AppColors.textSecondary, height: 1.4),
+            ),
+          ],
+          const SizedBox(height: 8),
+          Row(
+            mainAxisAlignment: MainAxisAlignment.end,
+            children: [
+              // Expanded(
+              //   child: TextButton.icon(
+              //     onPressed: () => _showEventDetails(context, event, color),
+              //     icon: const Icon(Icons.info_outline, size: 18),
+              //     label: const Text('View details'),
+              //     style: TextButton.styleFrom(
+              //       foregroundColor: color,
+              //       padding: const EdgeInsets.symmetric(horizontal: 8),
+              //       alignment: Alignment.centerLeft,
+              //     ),
+              //   ),
+              // ),
+              FilledButton.icon(
+                onPressed: () => _openBooking(context),
+                icon: const Icon(EneftyIcons.calendar_tick_bold, size: 18),
+                label: const Text('Book'),
+                style: FilledButton.styleFrom(
+                  backgroundColor: color,
+                  foregroundColor: Colors.white,
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 14,
+                    vertical: 9,
+                  ),
+                  visualDensity: VisualDensity.compact,
+                ),
+              ),
+            ],
+          ),
+        ],
+      ),
+    );
+  }
+
+  void _showEventDetails(BuildContext context, ServiceEvent event, Color color) {
+    showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      useSafeArea: true,
+      backgroundColor: Colors.transparent,
+      builder: (sheetContext) => Container(
+        height: MediaQuery.sizeOf(sheetContext).height * 0.9,
+        decoration: const BoxDecoration(
+          color: AppColors.surface,
+          borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
+        ),
+        child: Column(
+          children: [
+            Padding(
+              padding: const EdgeInsets.fromLTRB(20, 14, 12, 8),
+              child: Row(
+                children: [
+                  Expanded(
+                    child: Text(
+                      'Event details',
+                      style: Theme.of(sheetContext).textTheme.titleLarge
+                          ?.copyWith(
+                            color: AppColors.textPrimary,
+                            fontWeight: FontWeight.w800,
+                          ),
+                    ),
+                  ),
+                  IconButton(
+                    onPressed: () => Navigator.pop(sheetContext),
+                    tooltip: 'Close',
+                    icon: const Icon(Icons.close),
+                  ),
+                ],
+              ),
+            ),
+            Expanded(
+              child: SingleChildScrollView(
+                padding: const EdgeInsets.fromLTRB(20, 4, 20, 20),
+                child: _ServiceEventDetails(event: event, color: color),
+              ),
+            ),
+            Padding(
+              padding: const EdgeInsets.fromLTRB(20, 8, 20, 16),
+              child: SizedBox(
+                width: double.infinity,
+                child: FilledButton.icon(
+                  onPressed: () {
+                    Navigator.pop(sheetContext);
+                    _openBooking(context);
+                  },
+                  icon: const Icon(EneftyIcons.calendar_tick_bold),
+                  label: const Text('Book this event'),
+                  style: FilledButton.styleFrom(
+                    backgroundColor: color,
+                    foregroundColor: Colors.white,
+                    padding: const EdgeInsets.symmetric(vertical: 14),
+                  ),
+                ),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  void _openBooking(BuildContext context) {
+    Get.to(
+      () => const CustomCourseRequestScreen(),
+      binding: BindingsBuilder(() {
+        Get.put(CustomCourseRequestController());
+      }),
+      transition: Transition.rightToLeft,
+      duration: const Duration(milliseconds: 280),
+    );
+  }
+}
+
+class _ServiceEventDetails extends StatelessWidget {
+  final ServiceEvent event;
+  final Color color;
+
+  const _ServiceEventDetails({required this.event, required this.color});
+
+  @override
+  Widget build(BuildContext context) {
+    final metrics = <({String label, String value})>[
+      if (event.durationHours != null)
+        (label: 'Duration', value: '${event.durationHours} hrs'),
+      if (event.theoryHours != null)
+        (label: 'Theory', value: '${event.theoryHours} hrs'),
+      if (event.practicalHours != null)
+        (label: 'Practical', value: '${event.practicalHours} hrs'),
+      if (event.creditPoints != null)
+        (label: 'Credits', value: event.creditPoints.toString()),
+      if (event.minimumCohortSize != null)
+        (label: 'Minimum cohort', value: event.minimumCohortSize.toString()),
+    ];
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Expanded(
+              child: Text(
+                event.title,
+                style: Theme.of(context).textTheme.titleMedium?.copyWith(
+                  color: AppColors.textPrimary,
+                  fontWeight: FontWeight.w800,
+                  height: 1.25,
+                ),
+              ),
+            ),
+            if (event.code.isNotEmpty) ...[
+              const SizedBox(width: 8),
+              _EventTag(label: event.code, color: color),
+            ],
+          ],
+        ),
+        if (event.domains.isNotEmpty || event.deliveryEntity.isNotEmpty) ...[
+          const SizedBox(height: 8),
+          Text(
+            [
+              if (event.domains.isNotEmpty) event.domains.join(' · '),
+              if (event.deliveryEntity.isNotEmpty) event.deliveryEntity,
+            ].join(' · '),
+            style: Theme.of(context).textTheme.bodySmall?.copyWith(
+              color: AppColors.textSecondary,
+              fontWeight: FontWeight.w600,
+            ),
+          ),
+        ],
+        if (event.description.isNotEmpty) ...[
+          const SizedBox(height: 12),
+          Text(
+            event.description,
+            style: Theme.of(context).textTheme.bodyMedium?.copyWith(
+              color: AppColors.textSecondary,
+              height: 1.5,
+            ),
+          ),
+        ],
+        if (metrics.isNotEmpty) ...[
+          const SizedBox(height: 14),
+          Wrap(
+            spacing: 6,
+            runSpacing: 6,
+            children: [
+              for (final metric in metrics)
+                _EventTag(
+                  label: '${metric.label}: ${metric.value}',
+                  color: AppColors.info,
+                ),
+            ],
+          ),
+        ],
+        if (event.prerequisites.isNotEmpty)
+          _StringListSection(
+            title: 'Prerequisites',
+            values: event.prerequisites,
+            color: color,
+          ),
+        if (event.recommendedDepartments.isNotEmpty)
+          _StringListSection(
+            title: 'Recommended departments',
+            values: event.recommendedDepartments,
+            color: color,
+          ),
+        if (event.modules.isNotEmpty) ...[
+          const SizedBox(height: 14),
+          _SectionLabel(title: 'Course modules', color: color),
+          const SizedBox(height: 6),
+          for (final module in event.modules)
+            _ServiceEventModuleTile(module: module, color: color),
+        ],
+      ],
+    );
+  }
+}
+
+class _ServiceEventModuleTile extends StatelessWidget {
+  final ServiceEventModule module;
+  final Color color;
+
+  const _ServiceEventModuleTile({required this.module, required this.color});
+
+  @override
+  Widget build(BuildContext context) {
+    return Theme(
+      data: Theme.of(context).copyWith(dividerColor: Colors.transparent),
+      child: ExpansionTile(
+        tilePadding: const EdgeInsets.symmetric(horizontal: 8),
+        childrenPadding: const EdgeInsets.fromLTRB(8, 0, 8, 8),
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+        collapsedShape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(12),
+        ),
+        backgroundColor: AppColors.background.withValues(alpha: 0.6),
+        collapsedBackgroundColor: AppColors.background.withValues(alpha: 0.6),
+        title: Text(
+          module.title,
+          style: Theme.of(context).textTheme.bodyMedium?.copyWith(
+            color: AppColors.textPrimary,
+            fontWeight: FontWeight.w700,
+          ),
+        ),
+        subtitle: module.topics.isEmpty
+            ? null
+            : Text(
+                '${module.topics.length} topics',
+                style: Theme.of(context).textTheme.bodySmall
+                    ?.copyWith(color: AppColors.textMuted),
+              ),
+        children: [
+          for (final topic in module.topics)
+            Padding(
+              padding: const EdgeInsets.symmetric(vertical: 4),
+              child: Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Icon(EneftyIcons.tick_circle_bold, size: 15, color: color),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: Text(
+                      topic.title,
+                      style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                        color: AppColors.textSecondary,
+                        height: 1.35,
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+         
+        ],
+      ),
+    );
+  }
+}
+ 
+class _StringListSection extends StatelessWidget {
+  final String title;
+  final List<String> values;
+  final Color color;
+
+  const _StringListSection({
+    required this.title,
+    required this.values,
+    required this.color,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return Padding(
+      padding: const EdgeInsets.only(top: 14),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          _SectionLabel(title: title, color: color),
+          const SizedBox(height: 6),
+          for (final value in values)
+            Padding(
+              padding: const EdgeInsets.symmetric(vertical: 3),
+              child: Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Icon(EneftyIcons.tick_circle_bold, size: 15, color: color),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: Text(
+                      value,
+                      style: Theme.of(context).textTheme.bodySmall
+                          ?.copyWith(color: AppColors.textSecondary),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+        ],
+      ),
+    );
+  }
+}
+
+class _SectionLabel extends StatelessWidget {
+  final String title;
+  final Color color;
+
+  const _SectionLabel({required this.title, required this.color});
+
+  @override
+  Widget build(BuildContext context) {
+    return Text(
+      title,
+      style: Theme.of(context).textTheme.titleSmall
+          ?.copyWith(color: color, fontWeight: FontWeight.w800),
+    );
+  }
+}
+
+class _EventTag extends StatelessWidget {
+  final String label;
+  final Color color;
+
+  const _EventTag({required this.label, required this.color});
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 5),
+      decoration: BoxDecoration(
+        color: color.withValues(alpha: 0.1),
+        borderRadius: BorderRadius.circular(999),
+      ),
+      child: Text(
+        label,
+        style: Theme.of(context).textTheme.labelSmall
+            ?.copyWith(color: color, fontWeight: FontWeight.w700),
+      ),
+    );
+  }
+}
+
+class _EventsRefreshError extends StatelessWidget {
+  final String message;
+  final VoidCallback onRetry;
+
+  const _EventsRefreshError({required this.message, required this.onRetry});
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+      decoration: BoxDecoration(
+        color: AppColors.error.withValues(alpha: 0.08),
+        borderRadius: BorderRadius.circular(12),
+      ),
+      child: Row(
+        children: [
+          Expanded(
+            child: Text(
+              message,
+              style: Theme.of(context).textTheme.bodySmall
+                  ?.copyWith(color: AppColors.error),
+            ),
+          ),
+          TextButton(onPressed: onRetry, child: const Text('Retry')),
+        ],
+      ),
+    );
+  }
+}
+
+class _EmptyEvents extends StatelessWidget {
+  const _EmptyEvents();
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      width: double.infinity,
+      padding: const EdgeInsets.all(20),
+      decoration: BoxDecoration(
+        color: AppColors.surface,
+        borderRadius: BorderRadius.circular(16),
+        border: Border.all(color: AppColors.border.withValues(alpha: 0.8)),
+      ),
+      child: Text(
+        'No events are available for this service.',
+        textAlign: TextAlign.center,
+        style: Theme.of(context).textTheme.bodyMedium
+            ?.copyWith(color: AppColors.textMuted),
+      ),
+    );
+  }
+}
+ 
+ 
